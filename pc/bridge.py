@@ -37,7 +37,7 @@ DEFAULTS = {
     "stream": {"width": 1280, "quality": 65, "fps": 45, "monitor": 0},
     "look": {"mode": "mouse", "counts_per_degree": 18.0, "stick_gain": 0.02},
     "gestures": {"enabled": True, "punch_g": 2.6, "throw_dps": 650.0, "throw_hand": "R"},
-    "motion": {"steer_max_deg": 90.0, "pitch_max_deg": 35.0, "roll_max_deg": 45.0, "deadzone": 0.05,
+    "motion": {"steer_max_deg": 90.0, "pitch_max_deg": 35.0, "roll_max_deg": 45.0, "head_tilt_max_deg": 30.0, "deadzone": 0.05,
                "hand": "R"},
     "rumble": {"enabled": True, "strength": 0.8, "engine": True},
     "auto_vehicle_mode": True,
@@ -189,6 +189,8 @@ NINTENDO_TO_XBOX = {
     "UP": "UP", "DOWN": "DOWN", "LEFT": "LEFT", "RIGHT": "RIGHT",
 }
 
+VALID_PAD = set(NINTENDO_TO_XBOX) | {"ZL", "ZR", "HOME", "CAPTURE"}
+
 WIZARD = [
     ("steer_neutral", "STEERING 1/2: hold the RIGHT Joy-Con sideways in both hands like a steering wheel, level. Press A."),
     ("steer_turn", "STEERING 2/2: turn the wheel to the RIGHT about 45 degrees. Press A."),
@@ -212,7 +214,10 @@ class Engine:
         self.wizard = None          # index into WIZARD
         self.wizard_g0 = None
         self.wizard_msg = ""
-        self.phone = {"walk": 0.0, "out": False, "last": 0.0}
+        self.phone = {"walk": 0.0, "out": False, "last": 0.0, "roll": None}
+        # Joy-Cons paired to the PHONE (PC without Bluetooth): relayed through the web page
+        self.phone_pad = {"buttons": set(), "ls": (0.0, 0.0), "rs": (0.0, 0.0), "t": 0.0, "id": ""}
+        self.rumble_out = (0.0, 0.0)
         self.look_acc = [0.0, 0.0]
         self.look_rate = [0.0, 0.0]
         self.look_enabled = True
@@ -359,8 +364,30 @@ class Engine:
                 lstick = jc.lstick
             if jc.side in ("R", "PRO"):
                 rstick = jc.rstick
+        pp = self.phone_pad
+        if now - pp["t"] < 0.3:
+            held |= pp["buttons"]
+            if math.hypot(*pp["ls"]) > math.hypot(*lstick):
+                lstick = pp["ls"]
+            if math.hypot(*pp["rs"]) > math.hypot(*rstick):
+                rstick = pp["rs"]
+        # combos (iPhone keeps Home/Capture for itself): - and + together = re-center,
+        # both stick clicks together = next mode. These never reach the game.
+        combo_recenter = {"MINUS", "PLUS"} <= held
+        combo_mode = {"LS", "RS"} <= held
+        if combo_recenter:
+            held -= {"MINUS", "PLUS"}
+            held.add("_RECENTER")
+        if combo_mode:
+            held -= {"LS", "RS"}
+            held.add("_MODE")
         pressed = held - self.prev
         self.prev = held
+        if "_RECENTER" in pressed:
+            self.recenter()
+        if "_MODE" in pressed:
+            i = self.MODES.index(self.mode)
+            self.set_mode(self.MODES[(i + 1) % 3], "sticks")
 
         # ---- system buttons (never sent to the game) ----
         if "HOME" in pressed:
@@ -411,11 +438,15 @@ class Engine:
                 ly = walk
         elif self.mode == "DRIVE":
             steer = self._tilt("steer", mjc, mcfg["steer_max_deg"])
+            if steer is None:
+                steer = self._head_roll(now)
             if steer is not None and abs(lx) < 0.2:
                 lx = shape(steer, mcfg["deadzone"])
         elif self.mode == "FLY":
             pitch = self._tilt("pitch", mjc, mcfg["pitch_max_deg"])
             roll = self._tilt("roll", mjc, mcfg["roll_max_deg"])
+            if roll is None:
+                roll = self._head_roll(now)
             if math.hypot(lx, ly) < 0.2:
                 if pitch is not None:
                     ly = -shape(pitch, mcfg["deadzone"])   # pull back = stick down = nose up
@@ -449,6 +480,13 @@ class Engine:
                     "ry": round(ry, 2), "lt": lt, "rt": rt}
         self._rumble(now, rt)
 
+    def _head_roll(self, now):
+        """No Joy-Con motion available: tilting your head sideways steers / banks."""
+        r = self.phone.get("roll")
+        if r is None or now - self.phone["last"] > 0.5:
+            return None
+        return clamp(r / CFG["motion"].get("head_tilt_max_deg", 30.0))
+
     def _rumble(self, now, throttle):
         rc = CFG["rumble"]
         low, high = self.pad.rumble
@@ -462,6 +500,7 @@ class Engine:
         if not rc["enabled"]:
             low = high = 0.0
         s = rc["strength"]
+        self.rumble_out = (round(min(1.0, low * s), 2), round(min(1.0, high * s), 2))
         self.jcm.rumble_all(min(0.9, low * s), min(0.9, high * s))
         if max(self.pad.rumble) > 0.55:
             self.notify({"t": "vibrate", "ms": 40})
@@ -610,9 +649,12 @@ class Server:
     def status(self, detail=False):
         e = self.engine
         jcs = {jc.side: {"battery": jc.battery} for jc in self.jcm.all()}
+        if time.time() - e.phone_pad["t"] < 0.5:
+            jcs["PHONE"] = {"battery": "-", "name": e.phone_pad["id"]}
         st = {"t": "status", "mode": e.mode, "joycons": jcs, "wizard": e.wizard_msg,
               "fps": round(self.cap.fps, 1), "phones": sum(1 for c in self.clients.values() if c["role"] == "phone"),
-              "errors": [x for x in (self.cap.error, self.pad.error, self.jcm.error) if x]}
+              "errors": [x for x in (self.cap.error, self.pad.error, self.jcm.error) if x],
+              "rumble": e.rumble_out}
         if detail:
             st["out"] = e.out
             st["config"] = CFG
@@ -652,7 +694,15 @@ class Server:
             e.on_look(float(m.get("dx", 0)), float(m.get("dy", 0)), float(m.get("dt", 0.016)))
             e.phone["last"] = time.time()
         elif t == "body":
-            e.phone.update(walk=float(m.get("walk", 0)), out=bool(m.get("out", False)), last=time.time())
+            roll = m.get("roll")
+            e.phone.update(walk=float(m.get("walk", 0)), out=bool(m.get("out", False)), last=time.time(),
+                           roll=float(roll) if isinstance(roll, (int, float)) else None)
+        elif t == "pad":
+            b = m.get("buttons") or []
+            ls, rs = m.get("ls") or [0, 0], m.get("rs") or [0, 0]
+            e.phone_pad.update(buttons={str(x) for x in b if str(x) in VALID_PAD}, t=time.time(),
+                               ls=(clamp(float(ls[0])), clamp(float(ls[1]))),
+                               rs=(clamp(float(rs[0])), clamp(float(rs[1]))), id=str(m.get("id", ""))[:60])
         elif t == "jump" and e.mode == "FOOT":
             e.pulses["X"] = time.time() + 0.1
             e.notify({"t": "gesture", "name": "JUMP"})

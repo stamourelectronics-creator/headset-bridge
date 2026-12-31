@@ -27,6 +27,8 @@ Play GTA V (or any PC game) in a slide-in phone AR/VR headset, with Joy-Con moti
 
 PC dashboard: `https://localhost:8443/dashboard`
 
+**PC without Bluetooth:** pair the Joy-Cons to the phone instead. The headset page passes their buttons and sticks to the PC. Motion and rumble need the Joy-Cons on the PC (a USB Bluetooth adapter). Without that, head tilt steers cars and banks planes.
+
 ## Layout
 
 ```
