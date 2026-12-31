@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Headset Bridge Viewer</title>
+<style>
+  :root{--bg:#000;--panel:#121417;--line:#2a2e35;--text:#e8eaed;--muted:#9aa0a6;--accent:#4ade80;--danger:#ef4444}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  #menu{position:fixed;inset:0;overflow:auto;background:rgba(0,0,0,.92);padding:16px;touch-action:pan-y}
+  #menu.hidden{display:none}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{font-size:20px;margin:4px 0 2px}
+  .sub{color:var(--muted);margin:0 0 14px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+  .card h2{font-size:14px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+  label span{flex:1}
+  input[type=range]{flex:1;max-width:55%}
+  select{background:#1c1f24;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px}
+  button{background:#1c1f24;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font:inherit;cursor:pointer}
+  button.primary{background:var(--accent);color:#04210f;border-color:var(--accent);font-weight:700;font-size:17px;padding:14px 20px;flex:1}
+  #status{font-size:13px;color:var(--muted)}
+  #status b{color:var(--text)}
+  .ok{color:var(--accent)!important}.bad{color:var(--danger)!important}
+  small{color:var(--muted)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="menu">
+  <div class="wrap">
+    <h1>Headset Bridge</h1>
+    <p class="sub">Your PC screen in the headset, with head look, walking and a safe zone.</p>
+    <div class="card" id="status">Connecting to your PC…</div>
+
+    <div class="row"><button class="primary" id="start">Start headset view</button></div>
+    <small>Starting goes full-screen and landscape. Slide the phone into the headset after it starts. Double-tap the screen to come back to this menu.</small>
+
+    <div class="card">
+      <h2>Display</h2>
+      <label><span>View</span>
+        <select id="view">
+          <option value="sbs">Stereo side-by-side (most headsets)</option>
+          <option value="single">Single full screen</option>
+        </select></label>
+      <label><span>Mirror image (reflector-type AR headsets)</span><input type="checkbox" id="mirror"></label>
+      <label><span>Flip upside down</span><input type="checkbox" id="flipv"></label>
+      <label><span>Screen size</span><input type="range" id="zoom" min="0.4" max="1.3" step="0.01"></label>
+      <label><span>Eye spacing (IPD)</span><input type="range" id="ipd" min="-0.15" max="0.15" step="0.005"></label>
+      <label><span>Up / down</span><input type="range" id="voff" min="-0.3" max="0.3" step="0.005"></label>
+      <label><span>Show HUD</span><input type="checkbox" id="hud"></label>
+    </div>
+
+    <div class="card">
+      <h2>Head look</h2>
+      <label><span>Phone in headset</span>
+        <select id="mount">
+          <option value="face">Facing your eyes (standard)</option>
+          <option value="flat">Lying flat (reflector AR)</option>
+        </select></label>
+      <label><span>Look sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></label>
+      <label><span>Invert left/right</span><input type="checkbox" id="invx"></label>
+      <label><span>Invert up/down</span><input type="checkbox" id="invy"></label>
+      <div class="row"><button id="looktoggle">Head look on/off</button><button id="recenter">Re-center</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Walking &amp; safe zone</h2>
+      <label><span>Real-life walking</span>
+        <select id="walk">
+          <option value="place">Walk in place (safest)</option>
+          <option value="room">Room-scale (steps move you inside the zone)</option>
+          <option value="off">Off (Joy-Con stick only)</option>
+        </select></label>
+      <label><span>Safe zone radius: <b id="radiusv"></b> m</span><input type="range" id="radius" min="0.5" max="4" step="0.1"></label>
+      <label><span>Step length: <b id="stridev"></b> m</span><input type="range" id="stride" min="0.3" max="0.9" step="0.05"></label>
+      <label><span>Real jump = game jump</span><input type="checkbox" id="jump"></label>
+      <small>Stand in the middle of a clear area and press Re-center (or Capture on the left Joy-Con). The zone is estimated from your steps, so it drifts: it cannot see walls or furniture. Clear the space.</small>
+    </div>
+
+    <div class="card">
+      <h2>Controller</h2>
+      <div class="row">
+        <button data-mode="FOOT">On foot</button><button data-mode="DRIVE">Driving</button><button data-mode="FLY">Flying</button>
+        <button id="calib">Calibrate motion</button><button id="rumble">Test rumble</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const DEF = {view:'sbs',mirror:false,flipv:false,zoom:0.92,ipd:0.0,voff:0,hud:true,mount:'face',sens:1,invx:false,invy:false,
+               walk:'place',radius:1.5,stride:0.6,jump:true};
+  let S = {...DEF};
+  try { S = {...DEF, ...JSON.parse(localStorage.getItem('hb_settings') || '{}')}; } catch (e) {}
+  const save = () => { try { localStorage.setItem('hb_settings', JSON.stringify(S)); } catch (e) {} };
+
+  // ---- settings UI ----
+  for (const k of Object.keys(DEF)) {
+    const el = $(k); if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+    el.addEventListener('input', () => {
+      S[k] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? parseFloat(el.value) : el.value);
+      save(); labels();
+    });
+  }
+  const labels = () => { $('radiusv').textContent = (+S.radius).toFixed(1); $('stridev').textContent = (+S.stride).toFixed(2); };
+  labels();
+
+  // ---- connection ----
+  let ws, img = null, frames = 0, fps = 0, status = null, connected = false;
+  const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+  function connect() {
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws.binaryType = 'blob';
+    ws.onopen = () => { connected = true; send({t:'hello', role:'phone'}); renderStatus(); };
+    ws.onclose = () => { connected = false; renderStatus(); setTimeout(connect, 1000); };
+    ws.onmessage = async ev => {
+      if (typeof ev.data !== 'string') {
+        try {
+          const bmp = await createImageBitmap(ev.data);
+          if (img && img.close) img.close();
+          img = bmp; frames++;
+        } catch (e) {}
+        send({t:'ack'});
+        return;
+      }
+      const m = JSON.parse(ev.data);
+      if (m.t === 'status') { status = m; renderStatus(); }
+      else if (m.t === 'toast') toast(m.text);
+      else if (m.t === 'gesture') toast(m.name, 600);
+      else if (m.t === 'recenter') recenter();
+      else if (m.t === 'vibrate') vibrate(m.ms);
+    };
+  }
+  connect();
+  setInterval(() => { fps = frames; frames = 0; }, 1000);
+
+  function renderStatus() {
+    const st = status;
+    let h = connected ? '<b class="ok">Connected to PC</b>' : '<b class="bad">Not connected - is the PC program running?</b>';
+    if (st) {
+      const jc = Object.keys(st.joycons || {});
+      h += ` · Mode <b>${st.mode}</b> · Joy-Cons: <b class="${jc.length ? 'ok' : 'bad'}">${jc.length ? jc.join(' + ') : 'none'}</b> · Stream ${fps} fps`;
+      if (st.errors && st.errors.length) h += '<br><span class="bad">' + st.errors.join('<br>') + '</span>';
+    }
+    $('status').innerHTML = h;
+  }
+
+  // ---- buttons ----
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => send({t:'mode', mode:b.dataset.mode}));
+  $('calib').onclick = () => { send({t:'calibrate'}); hideMenu(); };
+  $('rumble').onclick = () => { send({t:'test_rumble'}); vibrate(200); };
+  $('recenter').onclick = () => { send({t:'recenter'}); };
+  $('looktoggle').onclick = () => send({t:'look_toggle'});
+  $('start').onclick = start;
+
+  function hideMenu() { $('menu').classList.add('hidden'); }
+  let lastTap = 0;
+  cv.addEventListener('pointerdown', () => {
+    const n = performance.now();
+    if (n - lastTap < 350) $('menu').classList.remove('hidden');
+    lastTap = n;
+  });
+
+  let wakeLock = null;
+  async function start() {
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission)
+        await DeviceMotionEvent.requestPermission();
+    } catch (e) {}
+    try { await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    hideMenu(); recenter(); toast('Look straight ahead', 1500);
+  }
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && wakeLock) { try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+  });
+
+  function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+  // ---- sensors: head look, steps, jump ----
+  let heading = 0;                 // degrees, integrated yaw (for room-scale)
+  let pos = {x:0, y:0};            // metres from zone centre
+  let lookDX = 0, lookDY = 0, lastMotion = 0;
+  let accAvg = 9.81, lastStep = 0, stepTimes = [], freeSince = 0, lastJump = 0;
+  let outside = false, warnedAt = 0;
+
+  function recenter() { pos = {x:0, y:0}; heading = 0; outside = false; }
+
+  window.addEventListener('devicemotion', e => {
+    const now = performance.now();
+    const dt = lastMotion ? Math.min(0.1, (now - lastMotion) / 1000) : 0.016;
+    lastMotion = now;
+    const r = e.rotationRate;
+    if (r) {
+      const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 90;
+      const left = (ang === 90);                 // landscape, phone top on the left
+      const yawRate = S.mount === 'flat' ? (r.alpha || 0) : (left ? (r.beta || 0) : -(r.beta || 0));
+      const pitchRate = left ? -(r.gamma || 0) : (r.gamma || 0);
+      let dx = -yawRate * dt, dy = pitchRate * dt;   // dx: + = right, dy: + = up
+      heading += -dx;
+      if (S.invx) dx = -dx;
+      if (S.invy) dy = -dy;
+      lookDX += dx * S.sens; lookDY += dy * S.sens;
+    }
+    const a = e.accelerationIncludingGravity;
+    if (a && a.x != null) {
+      const mag = Math.hypot(a.x, a.y, a.z);
+      accAvg += (mag - accAvg) * 0.05;
+      const hp = mag - accAvg;
+      // step = bounce peak while walking / marching
+      if (S.walk !== 'off' && hp > 1.6 && now - lastStep > 280) {
+        lastStep = now; stepTimes.push(now);
+        if (S.walk === 'room') {
+          const h = heading * Math.PI / 180;
+          pos.x += Math.sin(-h) * S.stride; pos.y += Math.cos(h) * S.stride;
+        }
+      }
+      // jump = real free-fall for > 90 ms
+      if (mag < 3.5) { if (!freeSince) freeSince = now; }
+      else {
+        if (S.jump && freeSince && now - freeSince > 90 && now - lastJump > 900) { lastJump = now; send({t:'jump'}); }
+        freeSince = 0;
+      }
+    }
+  });
+
+  // send head look at ~60 Hz, body state at 20 Hz
+  let lastSend = performance.now();
+  setInterval(() => {
+    const n = performance.now();
+    if (lookDX || lookDY) { send({t:'look', dx:lookDX, dy:lookDY, dt:(n - lastSend) / 1000}); lookDX = lookDY = 0; }
+    lastSend = n;
+  }, 16);
+  setInterval(() => {
+    const n = performance.now();
+    stepTimes = stepTimes.filter(t => n - t < 1500);
+    let walk = 0;
+    if (S.walk !== 'off' && n - lastStep < 700 && stepTimes.length >= 2) {
+      const rate = (stepTimes.length - 1) / ((stepTimes[stepTimes.length - 1] - stepTimes[0]) / 1000 || 1);
+      walk = Math.max(0.45, Math.min(1, 0.35 + rate * 0.25));
+    }
+    const d = Math.hypot(pos.x, pos.y);
+    const nowOut = S.walk === 'room' && d > S.radius;
+    if (nowOut && (!outside || n - warnedAt > 1500)) { warnedAt = n; vibrate([120, 60, 120]); send({t:'zone_warn'}); }
+    outside = nowOut;
+    send({t:'body', walk: outside ? 0 : walk, out: outside});
+  }, 50);
+
+  // ---- toasts ----
+  let toastText = '', toastUntil = 0;
+  function toast(t, ms = 1400) { toastText = t; toastUntil = performance.now() + ms; }
+
+  // ---- render ----
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  }
+  addEventListener('resize', resize); resize();
+
+  function drawEye(x0, w, h, shift) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, 0, w, h); ctx.clip();
+    if (img) {
+      const ar = img.width / img.height;
+      let dw = w * S.zoom, dh = dw / ar;
+      if (dh > h * S.zoom) { dh = h * S.zoom; dw = dh * ar; }
+      const cx = x0 + w / 2 + shift * w, cy = h / 2 + S.voff * h;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    } else {
+      ctx.fillStyle = '#9aa0a6'; ctx.font = `${Math.round(h / 22)}px system-ui`; ctx.textAlign = 'center';
+      ctx.fillText(connected ? 'Waiting for PC screen…' : 'Connecting to PC…', x0 + w / 2, h / 2);
+    }
+    // safe zone (room-scale): red grid fades in near the edge
+    if (S.walk === 'room') {
+      const d = Math.hypot(pos.x, pos.y), r = S.radius;
+      const k = Math.max(0, Math.min(1, (d - r * 0.6) / (r * 0.4)));
+      if (k > 0) {
+        ctx.strokeStyle = `rgba(239,68,68,${0.25 + k * 0.6})`; ctx.lineWidth = Math.max(1, h / 300);
+        const step = h / 10;
+        ctx.beginPath();
+        for (let gx = x0 % step; gx < x0 + w; gx += step) { ctx.moveTo(gx, 0); ctx.lineTo(gx, h); }
+        for (let gy = 0; gy < h; gy += step) { ctx.moveTo(x0, gy); ctx.lineTo(x0 + w, gy); }
+        ctx.stroke();
+      }
+      if (d > r) {
+        ctx.fillStyle = 'rgba(160,0,0,0.45)'; ctx.fillRect(x0, 0, w, h);
+        ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(h / 14)}px system-ui`; ctx.textAlign = 'center';
+        ctx.fillText('OUTSIDE SAFE ZONE', x0 + w / 2, h * 0.45);
+        ctx.font = `${Math.round(h / 22)}px system-ui`;
+        ctx.fillText('Step back toward the centre', x0 + w / 2, h * 0.55);
+      }
+      // mini map
+      if (S.hud) {
+        const mr = h * 0.06, mx = x0 + w - mr * 1.6, my = mr * 1.6;
+        ctx.strokeStyle = 'rgba(239,68,68,.8)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath(); ctx.arc(mx + (pos.x / r) * mr, my - (pos.y / r) * mr, Math.max(3, mr / 7), 0, 7); ctx.fill();
+      }
+    }
+    // HUD
+    const fs = Math.round(h / 34);
+    ctx.textAlign = 'center';
+    if (S.hud && status) {
+      ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = `${fs}px system-ui`;
+      const jc = Object.keys(status.joycons || {}).join('+') || 'no Joy-Con';
+      ctx.fillText(`${status.mode} · ${jc} · ${fps} fps${connected ? '' : ' · OFFLINE'}`, x0 + w / 2, h - fs);
+    }
+    if (status && status.wizard) {
+      ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillRect(x0 + w * 0.06, h * 0.32, w * 0.88, h * 0.36);
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(h / 26)}px system-ui`;
+      wrap(status.wizard, x0 + w / 2, h * 0.42, w * 0.82, h / 20);
+      ctx.font = `${Math.round(h / 34)}px system-ui`; ctx.fillStyle = '#9aa0a6';
+      ctx.fillText('B = cancel', x0 + w / 2, h * 0.64);
+    }
+    if (performance.now() < toastUntil) {
+      ctx.font = `bold ${Math.round(h / 20)}px system-ui`;
+      const tw = ctx.measureText(toastText).width + fs * 2;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x0 + w / 2 - tw / 2, h * 0.14, tw, h / 12);
+      ctx.fillStyle = '#4ade80'; ctx.fillText(toastText, x0 + w / 2, h * 0.14 + h / 16);
+    }
+    ctx.restore();
+  }
+  function wrap(text, x, y, maxW, lh) {
+    const words = text.split(' '); let line = '';
+    for (const wd of words) {
+      const t = line ? line + ' ' + wd : wd;
+      if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line, x, y); line = wd; y += lh; } else line = t;
+    }
+    ctx.fillText(line, x, y);
+  }
+
+  function frame() {
+    const W = cv.width, H = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);   // black = see-through in AR optics
+    ctx.setTransform(S.mirror ? -1 : 1, 0, 0, S.flipv ? -1 : 1, S.mirror ? W : 0, S.flipv ? H : 0);
+    if (S.view === 'sbs') { drawEye(0, W / 2, H, S.ipd); drawEye(W / 2, W / 2, H, -S.ipd); }
+    else drawEye(0, W, H, 0);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Headset Bridge Dashboard</title>
+<style>
+  :root{--bg:#0d0f12;--panel:#15181c;--line:#272b31;--text:#e8eaed;--muted:#9aa0a6;--accent:#4ade80;--danger:#ef4444;--warn:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px 16px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .kv{display:grid;grid-template-columns:140px 1fr;gap:4px 10px}
+  .kv div:nth-child(odd){color:var(--muted)}
+  .ok{color:var(--accent)}.bad{color:var(--danger)}.warn{color:var(--warn)}
+  .bar{height:8px;background:#22262c;border-radius:4px;position:relative;overflow:hidden;margin:4px 0 10px}
+  .bar i{position:absolute;top:0;bottom:0;background:var(--accent)}
+  label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0}
+  input[type=number]{width:100px;background:#1c1f24;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px}
+  select{background:#1c1f24;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px}
+  button{background:#1c1f24;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+  button.primary{background:var(--accent);color:#04210f;border-color:var(--accent);font-weight:700}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  #wizard{font-size:16px;font-weight:600;min-height:24px}
+  code{background:#1c1f24;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Headset Bridge</h1>
+  <p class="sub">PC dashboard. Keep this program running while you play.</p>
+  <div class="grid">
+    <div class="card">
+      <h2>Status</h2>
+      <div class="kv">
+        <div>Connection</div><div id="conn" class="bad">connecting…</div>
+        <div>Mode</div><div id="mode">-</div>
+        <div>Joy-Cons</div><div id="jc">-</div>
+        <div>Phones viewing</div><div id="phones">0</div>
+        <div>Capture fps</div><div id="fps">-</div>
+        <div>Last gesture</div><div id="gesture">-</div>
+        <div>Problems</div><div id="errors" class="ok">none</div>
+      </div>
+      <div class="row">
+        <button data-mode="FOOT">On foot</button><button data-mode="DRIVE">Driving</button><button data-mode="FLY">Flying</button>
+        <button id="recenter">Re-center</button><button id="rumble">Test rumble</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Motion calibration</h2>
+      <p class="sub" style="margin:0 0 8px">Do this once. Follow the steps here or in the headset and press <b>A</b> on the Joy-Con (or Next) at each step. <b>B</b> cancels. Shortcut: hold <b>Home</b> for 2 seconds.</p>
+      <div id="wizard" class="warn"></div>
+      <div class="row"><button class="primary" id="calib">Start calibration</button><button id="next">Next step</button></div>
+      <div class="kv" style="margin-top:12px">
+        <div>Steering tilt</div><div id="t_steer">not calibrated</div>
+        <div>Pitch tilt</div><div id="t_pitch">not calibrated</div>
+        <div>Roll tilt</div><div id="t_roll">not calibrated</div>
+        <div>Swing force</div><div id="imu">-</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Live output to GTA (virtual Xbox pad)</h2>
+      <div>Left stick X</div><div class="bar"><i id="lx"></i></div>
+      <div>Left stick Y</div><div class="bar"><i id="ly"></i></div>
+      <div>Right stick X</div><div class="bar"><i id="rx"></i></div>
+      <div>Triggers LT / RT</div><div class="bar"><i id="trig"></i></div>
+      <div>Buttons: <span id="btns">-</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <label>Head look method
+        <select data-k="look.mode"><option value="mouse">Mouse (1:1, best)</option><option value="stick">Right stick</option><option value="off">Off</option></select></label>
+      <label>Mouse counts per degree <input type="number" step="0.5" data-k="look.counts_per_degree"></label>
+      <label>Punch force (G) <input type="number" step="0.1" data-k="gestures.punch_g"></label>
+      <label>Throw spin (deg/s) <input type="number" step="10" data-k="gestures.throw_dps"></label>
+      <label>Throw hand
+        <select data-k="gestures.throw_hand"><option value="R">Right</option><option value="L">Left</option><option value="ANY">Either</option></select></label>
+      <label>Motion gestures <select data-k="gestures.enabled"><option value="true">On</option><option value="false">Off</option></select></label>
+      <label>Steering lock (deg) <input type="number" step="5" data-k="motion.steer_max_deg"></label>
+      <label>Flight pitch range (deg) <input type="number" step="5" data-k="motion.pitch_max_deg"></label>
+      <label>Flight roll range (deg) <input type="number" step="5" data-k="motion.roll_max_deg"></label>
+      <label>Rumble strength (0-1) <input type="number" step="0.05" min="0" max="1" data-k="rumble.strength"></label>
+      <label>Engine rumble <select data-k="rumble.engine"><option value="true">On</option><option value="false">Off</option></select></label>
+      <label>Auto vehicle mode (X = get in) <select data-k="auto_vehicle_mode"><option value="true">On</option><option value="false">Off</option></select></label>
+      <label>Stream width (px) <input type="number" step="80" data-k="stream.width"></label>
+      <label>Stream quality (30-95) <input type="number" step="5" data-k="stream.quality"></label>
+      <label>Stream fps <input type="number" step="5" data-k="stream.fps"></label>
+      <div class="row"><button class="primary" id="save">Save settings</button></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let ws, cfgLoaded = false;
+  const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+  const get = (o, path) => path.split('.').reduce((a, k) => a && a[k], o);
+
+  function connect() {
+    ws = new WebSocket('wss://' + location.host + '/ws');
+    ws.onopen = () => { send({t:'hello', role:'dash'}); $('conn').textContent = 'running'; $('conn').className = 'ok'; };
+    ws.onclose = () => { $('conn').textContent = 'program not running'; $('conn').className = 'bad'; setTimeout(connect, 1000); };
+    ws.onmessage = ev => { if (typeof ev.data === 'string') { const m = JSON.parse(ev.data); if (m.t === 'status') render(m); } };
+  }
+  connect();
+
+  const bar = (el, v) => { const p = Math.max(-1, Math.min(1, v)) * 50; el.style.left = (p < 0 ? 50 + p : 50) + '%'; el.style.width = Math.abs(p) + '%'; };
+
+  function render(s) {
+    $('mode').textContent = s.mode;
+    const jc = Object.entries(s.joycons || {});
+    $('jc').innerHTML = jc.length ? jc.map(([k, v]) => `<span class="ok">${k}</span> (battery ${v.battery}/8)`).join(', ') : '<span class="bad">none - pair them in Windows Bluetooth</span>';
+    $('phones').textContent = s.phones;
+    $('fps').textContent = s.fps;
+    $('gesture').textContent = s.gesture || '-';
+    $('errors').textContent = (s.errors && s.errors.length) ? s.errors.join(' | ') : 'none';
+    $('errors').className = (s.errors && s.errors.length) ? 'bad' : 'ok';
+    $('wizard').textContent = s.wizard || '';
+    for (const k of ['steer', 'pitch', 'roll']) {
+      const v = s.tilt && s.tilt[k];
+      $('t_' + k).textContent = v == null ? 'not calibrated' : v.toFixed(1) + '°';
+    }
+    $('imu').textContent = s.imu ? `${s.imu.a} G · ${s.imu.g} deg/s` : '-';
+    if (s.out) {
+      bar($('lx'), s.out.lx || 0); bar($('ly'), s.out.ly || 0); bar($('rx'), s.out.rx || 0);
+      bar($('trig'), (s.out.rt || 0) - (s.out.lt || 0));
+      $('btns').textContent = (s.out.buttons || []).join(' ') || '-';
+    }
+    if (s.config && !cfgLoaded) {
+      cfgLoaded = true;
+      document.querySelectorAll('[data-k]').forEach(el => { el.value = String(get(s.config, el.dataset.k)); });
+    }
+  }
+
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => send({t:'mode', mode:b.dataset.mode}));
+  $('calib').onclick = () => send({t:'calibrate'});
+  $('next').onclick = () => send({t:'wizard_next'});
+  $('recenter').onclick = () => send({t:'recenter'});
+  $('rumble').onclick = () => send({t:'test_rumble'});
+  $('save').onclick = () => {
+    const cfg = {};
+    document.querySelectorAll('[data-k]').forEach(el => {
+      const path = el.dataset.k.split('.');
+      let v = el.value;
+      if (v === 'true' || v === 'false') v = v === 'true';
+      else if (el.type === 'number') v = parseFloat(v);
+      let o = cfg;
+      for (let i = 0; i < path.length - 1; i++) o = o[path[i]] = o[path[i]] || {};
+      o[path[path.length - 1]] = v;
+    });
+    send({t:'set', config:cfg});
+    $('save').textContent = 'Saved';
+    setTimeout(() => $('save').textContent = 'Save settings', 1200);
+  };
+})();
+</script>
+</body>
+</html>

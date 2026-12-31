@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+pc/cert.pem
+pc/key.pem
+pc/cert_ips.json
+pc/config.json
